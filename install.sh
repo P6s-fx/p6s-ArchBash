@@ -12,6 +12,9 @@
 # Or from a clone:
 #   ./install.sh [options]
 #
+# Remove it again:
+#   curl -fsSL https://p6s.in/linux/archbash/uninstall.sh | bash
+#
 # Safe to run again: it updates the repo, re-links configs and never duplicates .bashrc lines.
 
 # Piped into `sh` instead of `bash`? Re-run the installer with bash.
@@ -79,6 +82,19 @@ load_brew() {
     return 1
 }
 
+# Everything this script installs is written to ~/.config/p6s/installed,
+# so uninstall.sh --purge removes only what was not there before.
+INSTALLED=""
+note() { INSTALLED="${INSTALLED}$1"$'\n'; }
+pkg_has() {
+    case "$1" in
+        pacman) pacman -Q "$2" ;;
+        apt)    dpkg -s "$2" ;;
+        dnf)    rpm -q "$2" ;;
+        brew)   brew list --formula "$2" ;;
+    esac >/dev/null 2>&1
+}
+
 install_pkgs() {
     # Install each package on its own so one missing package doesn't stop the rest
     local pkg
@@ -89,25 +105,41 @@ install_pkgs() {
             load_brew || { warn "Homebrew install failed"; return; }
         fi
         for pkg in git fastfetch starship toilet lolcat; do
-            brew list --formula "$pkg" >/dev/null 2>&1 || brew install -q "$pkg" || warn "brew: could not install $pkg"
+            pkg_has brew "$pkg" && continue
+            if brew install -q "$pkg"; then
+                if [[ "$pkg" != git ]]; then note "brew $pkg"; fi
+            else
+                warn "brew: could not install $pkg"
+            fi
         done
-        brew list --cask font-jetbrains-mono-nerd-font >/dev/null 2>&1 ||
-            brew install -q --cask font-jetbrains-mono-nerd-font || warn "brew: could not install the Nerd Font"
+        if ! brew list --cask font-jetbrains-mono-nerd-font >/dev/null 2>&1; then
+            if brew install -q --cask font-jetbrains-mono-nerd-font; then
+                note "brew-cask font-jetbrains-mono-nerd-font"
+            else
+                warn "brew: could not install the Nerd Font"
+            fi
+        fi
     elif command -v pacman >/dev/null; then
         $SUDO pacman -Sy --noconfirm --needed git curl >/dev/null
         for pkg in neofetch starship toilet lolcat; do
-            $SUDO pacman -S --noconfirm --needed "$pkg" >/dev/null 2>&1 || warn "pacman: $pkg not available"
+            pkg_has pacman "$pkg" && continue
+            if $SUDO pacman -S --noconfirm --needed "$pkg" >/dev/null 2>&1; then note "pacman $pkg"
+            else warn "pacman: $pkg not available"; fi
         done
     elif command -v apt-get >/dev/null; then
         $SUDO apt-get update -qq
         $SUDO apt-get install -y -qq git curl >/dev/null
         for pkg in neofetch toilet lolcat; do
-            $SUDO apt-get install -y -qq "$pkg" >/dev/null 2>&1 || warn "apt: $pkg not available"
+            pkg_has apt "$pkg" && continue
+            if $SUDO apt-get install -y -qq "$pkg" >/dev/null 2>&1; then note "apt $pkg"
+            else warn "apt: $pkg not available"; fi
         done
     elif command -v dnf >/dev/null; then
         $SUDO dnf install -y -q git curl
         for pkg in neofetch toilet lolcat; do
-            $SUDO dnf install -y -q "$pkg" >/dev/null 2>&1 || warn "dnf: $pkg not available"
+            pkg_has dnf "$pkg" && continue
+            if $SUDO dnf install -y -q "$pkg" >/dev/null 2>&1; then note "dnf $pkg"
+            else warn "dnf: $pkg not available"; fi
         done
     else
         warn "Unknown package manager: install git, curl, neofetch, toilet, lolcat yourself"
@@ -123,11 +155,13 @@ if [[ "$OS" != Darwin ]] && ! command -v neofetch >/dev/null; then
     $SUDO curl -fsSL -o /usr/local/bin/neofetch \
         https://raw.githubusercontent.com/dylanaraps/neofetch/master/neofetch
     $SUDO chmod +x /usr/local/bin/neofetch
+    note "file /usr/local/bin/neofetch"
 fi
 
 if [[ "$OS" != Darwin ]] && ! command -v starship >/dev/null; then
     say "Installing starship..."
     curl -fsSL https://starship.rs/install.sh | $SUDO sh -s -- -y >/dev/null
+    note "file /usr/local/bin/starship"
 fi
 
 # ---------------------------------------------------------------- repo
@@ -140,7 +174,7 @@ if [[ -n "$SCRIPT_DIR" && -f "$SCRIPT_DIR/p6s.bash" ]]; then
     REPO_DIR="$SCRIPT_DIR"
 elif [[ -d "$REPO_DIR/.git" ]]; then
     say "Updating $REPO_DIR..."
-    git -C "$REPO_DIR" pull --ff-only -q || warn "Could not update repo, using existing copy"
+    git -C "$REPO_DIR" pull --ff-only -q >/dev/null 2>&1 || warn "Could not update repo, using existing copy"
 else
     if [[ -e "$REPO_DIR" ]]; then
         mv "$REPO_DIR" "$REPO_DIR.bak-$STAMP"
@@ -168,6 +202,10 @@ link "$REPO_DIR/.config/starship.toml" "$HOME/.config/starship.toml"
 mkdir -p "$(dirname "$BANNER_FILE")"
 printf '%s\n' "$BANNER" > "$BANNER_FILE"
 if [[ -n "$BANNER" ]]; then say "Banner: $BANNER"; else say "Banner: off"; fi
+
+RECORD="$HOME/.config/p6s/installed"
+{ [[ -f "$RECORD" ]] && cat "$RECORD"; printf '%s' "$INSTALLED"; } | sed '/^$/d' | sort -u > "$RECORD.tmp"
+mv "$RECORD.tmp" "$RECORD"
 
 # ---------------------------------------------------------------- shell startup file
 # zsh (macOS default) -> ~/.zshrc + p6s.zsh
@@ -211,6 +249,7 @@ if [[ "$OS" == Darwin ]]; then
 fi
 
 say "Done! Open a new terminal window or run: source $RC"
+say "To remove it later: $REPO_DIR/uninstall.sh"
 if [[ "$OS" != Darwin ]]; then
     say "Prompt icons need a Nerd Font in your terminal app (e.g. JetBrainsMono Nerd Font)."
 fi

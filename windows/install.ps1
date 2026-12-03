@@ -10,6 +10,9 @@
 # From a clone:
 #   powershell -ExecutionPolicy Bypass -File windows\install.ps1 [-Banner "TEXT"] [-NoBanner] [-SkipApps]
 #
+# Remove it again:
+#   irm https://p6s.in/windows/archbash/uninstall.ps1 | iex
+#
 # Safe to run again. Keep this file pure ASCII (Windows PowerShell 5.1 reads it as ANSI).
 param(
     [string]$Banner,
@@ -32,6 +35,8 @@ function Install-P6s {
     $ConfigDir = Join-Path $HOME '.config\p6s'
     $Stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $Utf8 = New-Object Text.UTF8Encoding($false)
+    # What this run adds, saved to ~\.config\p6s\installed for uninstall.ps1 -Purge
+    $installed = New-Object Collections.Generic.List[string]
 
     function Say([string]$m)  { Write-Host '==> ' -ForegroundColor Cyan -NoNewline; Write-Host $m }
     function Warn([string]$m) { Write-Host '!!  ' -ForegroundColor Yellow -NoNewline; Write-Host $m }
@@ -78,6 +83,7 @@ function Install-P6s {
                 & winget install --id $app.Id -e --source winget --silent `
                     --accept-package-agreements --accept-source-agreements | Out-Null
                 if ($LASTEXITCODE -ne 0) { Warn "winget could not install $($app.Id) (exit $LASTEXITCODE)" }
+                else { $installed.Add("winget $($app.Id)") }
             }
             Update-SessionPath
         }
@@ -134,6 +140,7 @@ function Install-P6s {
                 Invoke-WebRequest "$FontBase/$style/$file" -OutFile $dest -UseBasicParsing
                 $label = if ($style -eq 'BoldItalic') { 'Bold Italic' } else { $style }
                 New-ItemProperty $fontKey -Name "$FontFace $label (TrueType)" -Value $dest -PropertyType String -Force | Out-Null
+                $installed.Add("font $FontFace $label (TrueType)|$dest")
             } catch {
                 Warn "Could not install $file : $($_.Exception.Message)"
             }
@@ -160,6 +167,7 @@ function Install-P6s {
             $d.font | Add-Member -NotePropertyName face -NotePropertyValue $FontFace -Force
             [IO.File]::WriteAllText($wt, ($json | ConvertTo-Json -Depth 100), $Utf8)
             Say "Windows Terminal font set to $FontFace (backup: $wt.bak-$Stamp)"
+            $installed.Add("wtfont $wt")
         } catch {
             Warn "Could not edit $wt ($($_.Exception.Message))."
             Warn "Set it by hand: Windows Terminal > Settings > Defaults > Appearance > Font face > $FontFace"
@@ -170,7 +178,9 @@ function Install-P6s {
     $policy = Get-ExecutionPolicy
     if ($policy -in 'Restricted', 'AllSigned', 'Undefined') {
         try {
+            $previous = Get-ExecutionPolicy -Scope CurrentUser
             Set-ExecutionPolicy RemoteSigned -Scope CurrentUser -Force
+            $installed.Add("execpolicy $previous")
             Say 'Execution policy for your user set to RemoteSigned (needed to load the profile)'
         } catch {
             Warn "Could not change execution policy ($policy): the PowerShell profile may not load."
@@ -178,6 +188,7 @@ function Install-P6s {
     }
 
     $docs = [Environment]::GetFolderPath('MyDocuments')
+    if (-not $docs) { $docs = Join-Path $HOME 'Documents' }
     $profiles = @(
         (Join-Path $docs 'WindowsPowerShell\Microsoft.PowerShell_profile.ps1'),
         (Join-Path $docs 'PowerShell\Microsoft.PowerShell_profile.ps1')
@@ -204,8 +215,17 @@ function Install-P6s {
         Warn 'Clink not found, so CMD keeps its default look. Install it with: winget install chrisant996.Clink'
     }
 
+    # ------------------------------------------------------------ install record
+    $record = Join-Path $ConfigDir 'installed'
+    $lines = @()
+    if (Test-Path $record) { $lines += [IO.File]::ReadAllLines($record) }
+    $lines += $installed
+    $lines = @($lines | Where-Object { $_ } | Select-Object -Unique)
+    [IO.File]::WriteAllText($record, (($lines -join "`n") + "`n"), $Utf8)
+
     Say 'Done! Open a new Windows Terminal tab (PowerShell or Command Prompt).'
     Say 'Change the banner any time in PowerShell with: p6s-banner "NEW TEXT"'
+    Say 'To remove it later: irm https://p6s.in/windows/archbash/uninstall.ps1 | iex'
 }
 
 function Find-Clink {

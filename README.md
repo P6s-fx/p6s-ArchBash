@@ -46,6 +46,23 @@ Change the banner later:
 
 All installers are safe to run again. Re-run to pull the latest config.
 
+### 🗑️ Uninstall
+
+| Platform | Remove the preset | Also remove the apps it installed |
+|---|---|---|
+| **Linux** | `curl -fsSL https://p6s.in/linux/archbash/uninstall.sh \| bash` | `... \| bash -s -- --purge` |
+| **macOS** | `curl -fsSL https://p6s.in/macos/archbash/uninstall.sh \| bash` | `... \| bash -s -- --purge` |
+| **Windows** | `irm https://p6s.in/windows/archbash/uninstall.ps1 \| iex` | `$env:P6S_PURGE = "1"; irm https://p6s.in/windows/archbash/uninstall.ps1 \| iex` |
+
+It asks before removing anything (add `--yes` on Linux/macOS, or set `$env:P6S_YES = "1"` on Windows, to skip that).
+
+What it undoes:
+- removes the preset lines from `~/.bashrc`, `~/.zshrc`, `~/.bash_profile` and the PowerShell profiles (backups are kept as `*.bak-<timestamp>`)
+- removes the config links and puts back any config the installer had backed up
+- unregisters the CMD script from Clink and sets Windows Terminal's font back
+- deletes `~/.config/p6s` and the downloaded `~/p6s-ArchBash` (a clone you made yourself elsewhere is kept)
+- with purge: uninstalls only the packages, apps and font **the installer added** (it keeps a list in `~/.config/p6s/installed`), and puts the Windows execution policy back
+
 ### What each installer does
 
 **Linux / macOS (`install.sh`)**
@@ -77,10 +94,12 @@ powershell -ExecutionPolicy Bypass -File .\windows\install.ps1 -Banner "P6S"
 ```
 p6s-ArchBash/
 ├── install.sh              # Linux + macOS installer
+├── uninstall.sh            # Linux + macOS uninstaller
 ├── p6s.bash                # bash preset (neofetch/fastfetch, banner, starship)
 ├── p6s.zsh                 # zsh preset (macOS default shell)
 ├── windows/
 │   ├── install.ps1         # Windows installer
+│   ├── uninstall.ps1       # Windows uninstaller
 │   ├── p6s.ps1             # PowerShell preset (loaded from $PROFILE)
 │   ├── banner.ps1          # draws the banner like toilet | lolcat
 │   └── clink/p6s.lua       # CMD preset (loaded by Clink)
