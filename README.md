@@ -22,35 +22,37 @@ A personalized Linux bash configuration setup featuring a beautiful Starship pro
 
 ## 🚀 Quick Start
 
-### Prerequisites
-- Arch Linux or Arch-based distribution
-- `sudo` privileges for package installation
+Works on **Arch**, **Ubuntu/Debian (including WSL)** and **Fedora**.
 
-### Installation
-
-1. Clone the repository:
+### One-line install (fresh machine)
 ```bash
-git clone https://github.com/P6s-fx/p6s-ArchBash.git
-cd p6sLinuxBash
+curl -fsSL https://raw.githubusercontent.com/P6s-fx/p6s-ArchBash/main/install.sh | bash
 ```
 
-2. Run the installation script:
+### Or from a clone
 ```bash
-chmod +x install.sh
-./install.sh
+git clone https://github.com/P6s-fx/p6s-ArchBash.git ~/p6s-ArchBash
+~/p6s-ArchBash/install.sh
 ```
 
-3. Restart your shell or source the new configuration:
-```bash
-source ~/.bashrc
-```
+Then open a new terminal (or `source ~/.bashrc`).
+
+The installer:
+- installs `git`, `curl`, `neofetch`, `starship`, `toilet`, `lolcat` with your distro's package manager (falls back to upstream for neofetch/starship)
+- clones/updates the repo in `~/p6s-ArchBash`
+- symlinks `~/.config/starship.toml` and `~/.config/neofetch` (existing ones are backed up as `*.bak-<timestamp>`)
+- adds one line to `~/.bashrc` that loads `p6s.bash` (your distro's own `.bashrc` is kept)
+
+It is safe to run again. Re-run it to pull the latest config.
+
+> **Prompt icons:** install a [Nerd Font](https://www.nerdfonts.com/font-downloads) (e.g. JetBrainsMono Nerd Font) on the machine whose terminal you look at and select it in the terminal settings (Windows Terminal → profile → Appearance → Font face).
 
 ## 📁 Repository Structure
 
 ```
-p6sLinuxBash/
-├── install.sh              # Installation script for Arch Linux
-├── bashrc                  # Custom bash configuration
+p6s-ArchBash/
+├── install.sh              # Cross-distro installer
+├── p6s.bash                # Preset loaded from ~/.bashrc (neofetch, banner, starship)
 ├── .config/
 │   ├── starship.toml       # Starship prompt configuration
 │   └── neofetch/
@@ -61,11 +63,11 @@ p6sLinuxBash/
 
 ## ⚙️ Configuration Details
 
-### Bash Configuration (`bashrc`)
+### Bash Preset (`p6s.bash`)
 - Colorized `ls` and `grep` commands
-- Custom PS1 prompt
-- Flutter SDK path configuration
+- Flutter SDK path (only if `/opt/flutter/bin` exists)
 - Neofetch on shell startup
+- `ZERO TO ONE` rainbow banner (`toilet` + `lolcat`)
 - Starship prompt initialization
 
 ### Starship Prompt (`starship.toml`)
@@ -97,29 +99,24 @@ Edit `.config/starship.toml` to customize:
 - Change symbols and formatting
 
 ### Bash Aliases
-Add your custom aliases to the `bashrc` file in the aliases section.
+Add your custom aliases to `p6s.bash`.
 
 ## 🛠️ Dependencies
 
 The installation script automatically installs:
-- `bash` - Shell environment
 - `neofetch` - System information display
 - `starship` - Cross-shell prompt
+- `toilet` + `lolcat` - Rainbow banner
 
 ## 📝 Manual Installation
 
-If you prefer manual installation:
-
-1. Install dependencies:
 ```bash
-sudo pacman -S bash neofetch starship
-```
-
-2. Create symbolic links:
-```bash
-ln -sf ~/p6sLinuxBash/bashrc ~/.bashrc
-ln -sf ~/p6sLinuxBash/.config/starship.toml ~/.config/starship.toml
-ln -sf ~/p6sLinuxBash/.config/neofetch ~/.config/neofetch
+# install neofetch starship toilet lolcat with your package manager, then:
+git clone https://github.com/P6s-fx/p6s-ArchBash.git ~/p6s-ArchBash
+mkdir -p ~/.config
+ln -sfn ~/p6s-ArchBash/.config/starship.toml ~/.config/starship.toml
+ln -sfn ~/p6s-ArchBash/.config/neofetch ~/.config/neofetch
+echo '[ -f ~/p6s-ArchBash/p6s.bash ] && . ~/p6s-ArchBash/p6s.bash' >> ~/.bashrc
 ```
 
 ## 🤝 Contributing
@@ -142,4 +139,4 @@ This project is open source and available under the [MIT License](LICENSE).
 
 ---
 
-**Note**: This configuration is optimized for Arch Linux. For other distributions, you may need to modify the installation script and package names accordingly.
+**Note**: Made on Arch Linux, also set up on Ubuntu 24.04 (WSL). Some neofetch fields (battery, GPU driver, resolution) are empty under WSL.
