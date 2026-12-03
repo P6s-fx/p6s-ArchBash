@@ -35,7 +35,8 @@ function Install-P6s {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
     $RepoZip = 'https://github.com/P6s-fx/p6s-ArchBash/archive/refs/heads/main.zip'
-    $FontBase = 'https://github.com/ryanoasis/nerd-fonts/raw/HEAD/patched-fonts/JetBrainsMono/Ligatures'
+    # Official Nerd Fonts release: 7 MB .tar.xz (the .zip is 130 MB); Windows 10/11 tar.exe unpacks it
+    $FontArchive = 'https://github.com/ryanoasis/nerd-fonts/releases/latest/download/JetBrainsMono.tar.xz'
     $FontFace = 'JetBrainsMono Nerd Font'
     $DefaultBanner = 'P6S'
     $ConfigDir = Join-Path $HOME '.config\p6s'
@@ -161,24 +162,42 @@ function Install-P6s {
         Say "$FontFace already installed"
     } else {
         Say "Installing $FontFace (for the prompt icons)..."
-        $fontDir = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Fonts'
-        New-Item -ItemType Directory -Force $fontDir | Out-Null
-        if (-not (Test-Path $fontKey)) { New-Item $fontKey -Force | Out-Null }
-        foreach ($style in 'Regular', 'Bold', 'Italic', 'BoldItalic') {
-            $file = "JetBrainsMonoNerdFont-$style.ttf"
-            $dest = Join-Path $fontDir $file
-            try {
-                Invoke-WebRequest "$FontBase/$style/$file" -OutFile $dest -UseBasicParsing
+        $tmp = Join-Path $env:TEMP "p6s-font-$Stamp"
+        try {
+            New-Item -ItemType Directory -Force "$tmp\x" | Out-Null
+            Invoke-WebRequest $FontArchive -OutFile "$tmp\font.tar.xz" -UseBasicParsing
+            $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
+            if (-not (Test-Path $tar)) { throw 'tar.exe not found (needs Windows 10 1803 or newer)' }
+            & $tar -xf "$tmp\font.tar.xz" -C "$tmp\x"
+            if ($LASTEXITCODE -ne 0) { throw "tar could not unpack the font (exit $LASTEXITCODE)" }
+
+            $fontDir = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Fonts'
+            New-Item -ItemType Directory -Force $fontDir | Out-Null
+            if (-not (Test-Path $fontKey)) { New-Item $fontKey -Force | Out-Null }
+            foreach ($style in 'Regular', 'Bold', 'Italic', 'BoldItalic') {
+                $file = "JetBrainsMonoNerdFont-$style.ttf"
+                $src = Get-ChildItem "$tmp\x" -Recurse -Filter $file | Select-Object -First 1
+                if (-not $src) { Warn "$file is not in the download"; continue }
+                $dest = Join-Path $fontDir $file
+                Copy-Item $src.FullName $dest -Force
                 $label = if ($style -eq 'BoldItalic') { 'Bold Italic' } else { $style }
-                New-ItemProperty $fontKey -Name "$FontFace $label (TrueType)" -Value $dest -PropertyType String -Force | Out-Null
-                $installed.Add("font $FontFace $label (TrueType)|$dest")
-            } catch {
-                Warn "Could not install $file : $($_.Exception.Message)"
+                # Same name Windows itself uses when you click "Install" on the file
+                $regName = "JetBrainsMono NF $label (TrueType)"
+                New-ItemProperty $fontKey -Name $regName -Value $dest -PropertyType String -Force | Out-Null
+                Register-FontNow $dest
+                $installed.Add("font $regName|$dest")
             }
+        } catch {
+            Warn "Could not install the font: $($_.Exception.Message)"
+        } finally {
+            Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
         }
     }
+    $fontReady = Test-NerdFont
 
     # ------------------------------------------------------------ Windows Terminal font
+    # Only point Terminal at the font when it is really installed: a missing font makes
+    # Terminal show a warning every time it opens.
     $wtFiles = @(
         "$env:LOCALAPPDATA\Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json",
         "$env:LOCALAPPDATA\Packages\Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe\LocalState\settings.json",
@@ -192,8 +211,24 @@ function Install-P6s {
                 $json.profiles | Add-Member -NotePropertyName defaults -NotePropertyValue ([pscustomobject]@{}) -Force
             }
             $d = $json.profiles.defaults
+            $current = if ($d.font) { $d.font.face } else { $null }
+
+            if (-not $fontReady) {
+                if ($current -eq $FontFace) {
+                    # Undo an earlier run that set the font without installing it
+                    Copy-Item $wt "$wt.bak-$Stamp"
+                    $d.font.PSObject.Properties.Remove('face')
+                    if (-not @($d.font.PSObject.Properties).Count) { $d.PSObject.Properties.Remove('font') }
+                    [IO.File]::WriteAllText($wt, ($json | ConvertTo-Json -Depth 100), $Utf8)
+                    Warn 'Font is not installed, so Windows Terminal is set back to its default font.'
+                } else {
+                    Warn 'Font is not installed, so the Windows Terminal font was left as it is.'
+                }
+                continue
+            }
+
+            if ($current -eq $FontFace) { Say 'Windows Terminal already uses the Nerd Font'; continue }
             if (-not $d.font) { $d | Add-Member -NotePropertyName font -NotePropertyValue ([pscustomobject]@{}) -Force }
-            if ($d.font.face -eq $FontFace) { Say 'Windows Terminal already uses the Nerd Font'; continue }
             Copy-Item $wt "$wt.bak-$Stamp"
             $d.font | Add-Member -NotePropertyName face -NotePropertyValue $FontFace -Force
             [IO.File]::WriteAllText($wt, ($json | ConvertTo-Json -Depth 100), $Utf8)
@@ -261,7 +296,7 @@ function Install-P6s {
         Warn "Could not install: $($still -join ', '). The preset still works and skips what is missing."
     }
 
-    Say 'Done! Open a new Windows Terminal tab (PowerShell or Command Prompt).'
+    Say 'Done! Close every Windows Terminal window, then open it again (it only loads new fonts on start).'
     Say 'Change the banner any time in PowerShell with: p6s-banner "NEW TEXT"'
     Say 'To remove it later: irm https://p6s.in/windows/archbash/uninstall.ps1 | iex'
 }
@@ -270,9 +305,25 @@ function Test-NerdFont {
     foreach ($key in 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Fonts',
                      'HKLM:\Software\Microsoft\Windows NT\CurrentVersion\Fonts') {
         $props = Get-ItemProperty $key -ErrorAction SilentlyContinue
-        if ($props -and ($props.PSObject.Properties.Name -match '^JetBrainsMono Nerd Font')) { return $true }
+        if ($props -and ($props.PSObject.Properties.Name -match '^JetBrainsMono ?(Nerd Font|NF)')) { return $true }
     }
     return $false
+}
+
+# Make a just-copied font usable right away, without signing out
+function Register-FontNow([string]$Path) {
+    try {
+        if (-not ('P6sFonts' -as [type])) {
+            Add-Type -Namespace '' -Name P6sFonts -MemberDefinition @'
+[DllImport("gdi32.dll", CharSet = CharSet.Unicode)] public static extern int AddFontResourceW(string file);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr SendMessageTimeoutW(
+    System.IntPtr hWnd, uint msg, System.IntPtr wParam, System.IntPtr lParam, uint flags, uint timeout, out System.IntPtr result);
+'@
+        }
+        [void][P6sFonts]::AddFontResourceW($Path)
+        $r = [IntPtr]::Zero
+        [void][P6sFonts]::SendMessageTimeoutW([IntPtr]0xffff, 0x001D, [IntPtr]::Zero, [IntPtr]::Zero, 2, 1000, [ref]$r)
+    } catch { }
 }
 
 function Find-Clink {
