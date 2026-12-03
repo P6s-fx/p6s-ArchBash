@@ -3,12 +3,17 @@
 # One line, in PowerShell:
 #   irm https://p6s.in/windows/archbash/install.ps1 | iex
 #
+# One line, in Command Prompt (cmd has no `irm`, so it starts PowerShell for it):
+#   powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://p6s.in/windows/archbash/install.ps1 | iex"
+#
+# Install missing apps without asking: $env:P6S_YES = "1" (or -Yes from a clone)
+#
 # Skip the banner question:
 #   $env:P6S_BANNER = "HELLO"; irm https://p6s.in/windows/archbash/install.ps1 | iex
 #   ($env:P6S_BANNER = "none" for no banner)
 #
 # From a clone:
-#   powershell -ExecutionPolicy Bypass -File windows\install.ps1 [-Banner "TEXT"] [-NoBanner] [-SkipApps]
+#   powershell -ExecutionPolicy Bypass -File windows\install.ps1 [-Banner "TEXT"] [-NoBanner] [-SkipApps] [-Yes]
 #
 # Remove it again:
 #   irm https://p6s.in/windows/archbash/uninstall.ps1 | iex
@@ -17,12 +22,13 @@
 param(
     [string]$Banner,
     [switch]$NoBanner,
-    [switch]$SkipApps
+    [switch]$SkipApps,
+    [switch]$Yes
 )
 
 # Everything lives in a function so `irm | iex` never runs `exit` in the user's window
 function Install-P6s {
-    param([string]$Banner, [switch]$NoBanner, [switch]$SkipApps, [string]$ScriptRoot)
+    param([string]$Banner, [switch]$NoBanner, [switch]$SkipApps, [switch]$Yes, [string]$ScriptRoot)
 
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
@@ -63,22 +69,52 @@ function Install-P6s {
     }
     if ($Banner -eq 'none') { $Banner = '' }
 
+    # ------------------------------------------------------------ what's missing
+    # Check first, then ask before installing anything.
+    if ($env:P6S_YES) { $Yes = $true }
+    $apps = @(
+        @{ Id = 'Fastfetch-cli.Fastfetch'; Cmd = 'fastfetch'; Name = 'fastfetch (system info + ASCII art)' },
+        @{ Id = 'Starship.Starship';       Cmd = 'starship';  Name = 'starship (prompt)' },
+        @{ Id = 'chrisant996.Clink';       Cmd = 'clink';     Name = 'Clink (makes CMD load the preset)' }
+    )
+    $missingApps = @(if (-not $SkipApps) {
+        $apps | Where-Object {
+            -not ((Get-Command $_.Cmd -ErrorAction SilentlyContinue) -or ($_.Cmd -eq 'clink' -and (Find-Clink)))
+        }
+    })
+    $needFont = -not (Test-NerdFont)
+
+    if (-not $missingApps.Count -and -not $needFont) {
+        Say 'All needed apps are already installed'
+    } else {
+        Say 'Needed and not installed yet:'
+        foreach ($a in $missingApps) { Write-Host "      - $($a.Name)" }
+        if ($needFont) { Write-Host "      - $FontFace (icons in the prompt)" }
+        if (-not $Yes) {
+            $answer = Read-Host '==> Install them now? [Y/n]'
+            if ($answer -and $answer -notmatch '^(y|yes)$') {
+                Say "Nothing was installed or changed. Run this again when you're ready."
+                return
+            }
+        }
+    }
+
     # ------------------------------------------------------------ apps
-    if (-not $SkipApps) {
+    if ($missingApps.Count) {
         $winget = Get-Command winget -ErrorAction SilentlyContinue
         if (-not $winget) {
-            Warn 'winget not found. Install "App Installer" from the Microsoft Store, then run this again.'
-            Warn 'Continuing without installing fastfetch, starship and Clink.'
-        } else {
-            $apps = @(
-                @{ Id = 'Fastfetch-cli.Fastfetch'; Cmd = 'fastfetch' },
-                @{ Id = 'Starship.Starship';       Cmd = 'starship' },
-                @{ Id = 'chrisant996.Clink';       Cmd = 'clink' }
-            )
-            foreach ($app in $apps) {
-                $have = (Get-Command $app.Cmd -ErrorAction SilentlyContinue) -or
-                        ($app.Cmd -eq 'clink' -and (Find-Clink))
-                if ($have) { Say "$($app.Cmd) already installed"; continue }
+            Warn 'The apps are installed with winget, which comes with "App Installer" from the Microsoft Store.'
+            $open = if ($Yes) { 'y' } else { Read-Host '==> Open the Microsoft Store page for App Installer now? [Y/n]' }
+            if (-not $open -or $open -match '^(y|yes)$') {
+                Start-Process 'ms-windows-store://pdp/?ProductId=9NBLGGH4NNS1'
+                if (-not $Yes) { [void](Read-Host '==> Install it in the Store, then press Enter here to continue') }
+                $env:Path += ";$env:LOCALAPPDATA\Microsoft\WindowsApps"
+                $winget = Get-Command winget -ErrorAction SilentlyContinue
+            }
+            if (-not $winget) { Warn 'Still no winget: continuing without fastfetch, starship and Clink.' }
+        }
+        if ($winget) {
+            foreach ($app in $missingApps) {
                 Say "Installing $($app.Cmd)..."
                 & winget install --id $app.Id -e --source winget --silent `
                     --accept-package-agreements --accept-source-agreements | Out-Null
@@ -121,12 +157,7 @@ function Install-P6s {
 
     # ------------------------------------------------------------ Nerd Font
     $fontKey = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Fonts'
-    $haveFont = $false
-    foreach ($key in $fontKey, 'HKLM:\Software\Microsoft\Windows NT\CurrentVersion\Fonts') {
-        $props = Get-ItemProperty $key -ErrorAction SilentlyContinue
-        if ($props -and ($props.PSObject.Properties.Name -match '^JetBrainsMono Nerd Font')) { $haveFont = $true }
-    }
-    if ($haveFont) {
+    if (Test-NerdFont) {
         Say "$FontFace already installed"
     } else {
         Say "Installing $FontFace (for the prompt icons)..."
@@ -223,9 +254,25 @@ function Install-P6s {
     $lines = @($lines | Where-Object { $_ } | Select-Object -Unique)
     [IO.File]::WriteAllText($record, (($lines -join "`n") + "`n"), $Utf8)
 
+    $still = @($apps | Where-Object {
+        -not ((Get-Command $_.Cmd -ErrorAction SilentlyContinue) -or ($_.Cmd -eq 'clink' -and (Find-Clink)))
+    } | ForEach-Object { $_.Cmd })
+    if (-not $SkipApps -and $still.Count) {
+        Warn "Could not install: $($still -join ', '). The preset still works and skips what is missing."
+    }
+
     Say 'Done! Open a new Windows Terminal tab (PowerShell or Command Prompt).'
     Say 'Change the banner any time in PowerShell with: p6s-banner "NEW TEXT"'
     Say 'To remove it later: irm https://p6s.in/windows/archbash/uninstall.ps1 | iex'
+}
+
+function Test-NerdFont {
+    foreach ($key in 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Fonts',
+                     'HKLM:\Software\Microsoft\Windows NT\CurrentVersion\Fonts') {
+        $props = Get-ItemProperty $key -ErrorAction SilentlyContinue
+        if ($props -and ($props.PSObject.Properties.Name -match '^JetBrainsMono Nerd Font')) { return $true }
+    }
+    return $false
 }
 
 function Find-Clink {
@@ -239,4 +286,4 @@ function Find-Clink {
 }
 
 $p6sRoot = if ($PSScriptRoot) { $PSScriptRoot } else { '' }
-Install-P6s -Banner $Banner -NoBanner:$NoBanner -SkipApps:$SkipApps -ScriptRoot $p6sRoot
+Install-P6s -Banner $Banner -NoBanner:$NoBanner -SkipApps:$SkipApps -Yes:$Yes -ScriptRoot $p6sRoot

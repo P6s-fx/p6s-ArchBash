@@ -8,6 +8,7 @@
 # Options (pass after `bash -s --` when piping, e.g. `| bash -s -- --banner "HELLO"`):
 #   --banner "TEXT"   text for the rainbow banner (skips the question)
 #   --no-banner       don't show a banner
+#   --yes             install missing tools without asking
 #
 # Or from a clone:
 #   ./install.sh [options]
@@ -39,13 +40,15 @@ say()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m!!\033[0m  %s\n' "$*"; }
 
 BANNER="${P6S_BANNER-}"
+YES="${P6S_YES-}"
 BANNER_SET=""; [[ -n "${P6S_BANNER+x}" ]] && BANNER_SET=1
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --banner)    BANNER="${2-}"; BANNER_SET=1; shift 2 || shift ;;
         --banner=*)  BANNER="${1#*=}"; BANNER_SET=1; shift ;;
         --no-banner) BANNER=""; BANNER_SET=1; shift ;;
-        -h|--help)   sed -n '2,15p' "${BASH_SOURCE[0]:-/dev/null}" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --yes|-y)    YES=1; shift ;;
+        -h|--help)   sed -n '2,16p' "${BASH_SOURCE[0]:-/dev/null}" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
         *)           warn "Unknown option: $1"; shift ;;
     esac
 done
@@ -146,22 +149,60 @@ install_pkgs() {
     fi
 }
 
-say "Installing packages..."
-install_pkgs
+# ---------------------------------------------------------------- what's missing
+# Check first, then ask before installing anything.
+have() { command -v "$1" >/dev/null 2>&1 || { [[ "$1" == lolcat && -x /usr/games/lolcat ]]; }; }
+nerd_font_ok() { command -v brew >/dev/null && brew list --cask font-jetbrains-mono-nerd-font >/dev/null 2>&1; }
+find_missing() {
+    local list="" t
+    if [[ "$OS" == Darwin ]]; then
+        command -v brew >/dev/null || load_brew || list="$list, Homebrew"
+        for t in git fastfetch starship toilet lolcat; do have "$t" || list="$list, $t"; done
+        nerd_font_ok || list="$list, JetBrainsMono Nerd Font"
+    else
+        for t in git curl neofetch starship toilet lolcat; do have "$t" || list="$list, $t"; done
+    fi
+    printf '%s' "${list#, }"
+}
+
+MISSING="$(find_missing)"
+if [[ -z "$MISSING" ]]; then
+    say "All needed tools are already installed"
+else
+    say "Needed and not installed yet: $MISSING"
+    if [[ -z "$YES" ]] && { exec 3</dev/tty; } 2>/dev/null; then
+        printf '\033[1;36m==>\033[0m Install them now? [Y/n] '
+        IFS= read -r answer <&3 || answer=""
+        exec 3<&-
+        case "$answer" in
+            ""|y|Y|yes|YES|Yes) ;;
+            *) say "Nothing was installed or changed. Run this again when you're ready."; exit 0 ;;
+        esac
+    fi
+    say "Installing packages..."
+    install_pkgs
+fi
 
 # neofetch is dropped from some distros: fall back to the upstream script (macOS uses fastfetch)
 if [[ "$OS" != Darwin ]] && ! command -v neofetch >/dev/null; then
     say "Installing neofetch from upstream..."
-    $SUDO curl -fsSL -o /usr/local/bin/neofetch \
-        https://raw.githubusercontent.com/dylanaraps/neofetch/master/neofetch
-    $SUDO chmod +x /usr/local/bin/neofetch
-    note "file /usr/local/bin/neofetch"
+    if $SUDO curl -fsSL -o /usr/local/bin/neofetch \
+            https://raw.githubusercontent.com/dylanaraps/neofetch/master/neofetch &&
+        $SUDO chmod +x /usr/local/bin/neofetch; then
+        note "file /usr/local/bin/neofetch"
+    else
+        warn "Could not download neofetch"
+    fi
 fi
 
+# A failed download warns and carries on, so the rest of the setup still finishes
 if [[ "$OS" != Darwin ]] && ! command -v starship >/dev/null; then
     say "Installing starship..."
-    curl -fsSL https://starship.rs/install.sh | $SUDO sh -s -- -y >/dev/null
-    note "file /usr/local/bin/starship"
+    if curl -fsSL https://starship.rs/install.sh | $SUDO sh -s -- -y >/dev/null; then
+        note "file /usr/local/bin/starship"
+    else
+        warn "Could not install starship"
+    fi
 fi
 
 # ---------------------------------------------------------------- repo
@@ -246,6 +287,11 @@ if [[ "$OS" == Darwin ]]; then
     else
         warn "Set the font by hand: Terminal > Settings > Profiles > Text > Font > JetBrainsMono Nerd Font"
     fi
+fi
+
+STILL_MISSING="$(find_missing)"
+if [[ -n "$STILL_MISSING" ]]; then
+    warn "Could not install: $STILL_MISSING. The preset still works and skips what is missing."
 fi
 
 say "Done! Open a new terminal window or run: source $RC"

@@ -28,7 +28,12 @@ One command per platform. Each asks for the banner text first, then installs eve
 |---|---|---|
 | **Linux** (Arch, Ubuntu/Debian, WSL, Fedora) | `curl -fsSL https://p6s.in/linux/archbash/install.sh \| bash` | `ZERO TO ONE` |
 | **macOS** (Terminal.app, zsh or bash) | `curl -fsSL https://p6s.in/macos/archbash/install.sh \| bash` | `P6S` |
-| **Windows** (PowerShell + CMD, in PowerShell) | `irm https://p6s.in/windows/archbash/install.ps1 \| iex` | `P6S` |
+| **Windows** (PowerShell) | `irm https://p6s.in/windows/archbash/install.ps1 \| iex` | `P6S` |
+| **Windows** (Command Prompt) | `powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://p6s.in/windows/archbash/install.ps1 \| iex"` | `P6S` |
+
+Either Windows command sets up **both** PowerShell and CMD.
+
+Before installing anything, the installer lists the tools that are missing (for example fastfetch, starship, toilet, lolcat, Clink, the Nerd Font, or Homebrew on a Mac) and asks **"Install them now? [Y/n]"**. Answer `n` and nothing is changed. To skip the question, add `--yes` (Linux/macOS: `| bash -s -- --yes`) or set `$env:P6S_YES = "1"` (Windows).
 
 Skip the banner question:
 ```bash
@@ -52,7 +57,8 @@ All installers are safe to run again. Re-run to pull the latest config.
 |---|---|---|
 | **Linux** | `curl -fsSL https://p6s.in/linux/archbash/uninstall.sh \| bash` | `... \| bash -s -- --purge` |
 | **macOS** | `curl -fsSL https://p6s.in/macos/archbash/uninstall.sh \| bash` | `... \| bash -s -- --purge` |
-| **Windows** | `irm https://p6s.in/windows/archbash/uninstall.ps1 \| iex` | `$env:P6S_PURGE = "1"; irm https://p6s.in/windows/archbash/uninstall.ps1 \| iex` |
+| **Windows** (PowerShell) | `irm https://p6s.in/windows/archbash/uninstall.ps1 \| iex` | `$env:P6S_PURGE = "1"; irm https://p6s.in/windows/archbash/uninstall.ps1 \| iex` |
+| **Windows** (Command Prompt) | `powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://p6s.in/windows/archbash/uninstall.ps1 \| iex"` | set `P6S_PURGE=1` first: `set P6S_PURGE=1` |
 
 It asks before removing anything (add `--yes` on Linux/macOS, or set `$env:P6S_YES = "1"` on Windows, to skip that).
 

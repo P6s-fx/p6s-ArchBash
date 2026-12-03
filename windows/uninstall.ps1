@@ -3,6 +3,9 @@
 # One line, in PowerShell:
 #   irm https://p6s.in/windows/archbash/uninstall.ps1 | iex
 #
+# One line, in Command Prompt:
+#   powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://p6s.in/windows/archbash/uninstall.ps1 | iex"
+#
 # Also remove the apps and font the installer added (only those, never ones you had before):
 #   $env:P6S_PURGE = "1"; irm https://p6s.in/windows/archbash/uninstall.ps1 | iex
 #
