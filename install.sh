@@ -2,22 +2,71 @@
 # p6s terminal preset installer
 #
 # Fresh machine (one line):
-#   curl -fsSL https://raw.githubusercontent.com/P6s-fx/p6s-ArchBash/main/install.sh | bash
+#   curl -fsSL https://p6s.in/linux/archbash/install.sh | bash
+#
+# Options (pass after `bash -s --` when piping, e.g. `| bash -s -- --banner "HELLO"`):
+#   --banner "TEXT"   text for the rainbow banner (skips the question)
+#   --no-banner       don't show a banner
 #
 # Or from a clone:
-#   ./install.sh
+#   ./install.sh [options]
 #
 # Safe to run again: it updates the repo, re-links configs and never duplicates .bashrc lines.
+
+# Piped into `sh` instead of `bash`? Re-run the installer with bash.
+if [ -z "${BASH_VERSION:-}" ]; then
+    if command -v bash >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
+        exec bash -c "$(curl -fsSL https://raw.githubusercontent.com/P6s-fx/p6s-ArchBash/main/install.sh)" install.sh "$@"
+    fi
+    echo "This installer needs bash and curl." >&2
+    exit 1
+fi
+
 set -euo pipefail
 
 REPO_URL="https://github.com/P6s-fx/p6s-ArchBash.git"
 REPO_DIR="${P6S_DIR:-$HOME/p6s-ArchBash}"
+BANNER_FILE="$HOME/.config/p6s/banner"
+DEFAULT_BANNER="ZERO TO ONE"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 
 say()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m!!\033[0m  %s\n' "$*"; }
 
+BANNER="${P6S_BANNER-}"
+BANNER_SET=""; [[ -n "${P6S_BANNER+x}" ]] && BANNER_SET=1
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --banner)    BANNER="${2-}"; BANNER_SET=1; shift 2 || shift ;;
+        --banner=*)  BANNER="${1#*=}"; BANNER_SET=1; shift ;;
+        --no-banner) BANNER=""; BANNER_SET=1; shift ;;
+        -h|--help)   sed -n '2,15p' "${BASH_SOURCE[0]:-/dev/null}" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *)           warn "Unknown option: $1"; shift ;;
+    esac
+done
+
 if [[ $EUID -eq 0 ]]; then SUDO=""; else SUDO="sudo"; fi
+
+# ---------------------------------------------------------------- banner text
+# Ask now, before the long install, so it can be left to run.
+# Reads from the terminal even when the script itself arrives through a pipe.
+if [[ -z "$BANNER_SET" ]]; then
+    current="$DEFAULT_BANNER"
+    [[ -f "$BANNER_FILE" ]] && current="$(cat "$BANNER_FILE")"
+    if { exec 3</dev/tty; } 2>/dev/null; then
+        printf '\033[1;36m==>\033[0m Banner text to show under the ASCII art\n'
+        printf '    (Enter = "%s", type "none" for no banner): ' "${current:-none}"
+        IFS= read -r answer <&3 || answer=""
+        exec 3<&-
+        case "$answer" in
+            "")   BANNER="$current" ;;
+            none) BANNER="" ;;
+            *)    BANNER="$answer" ;;
+        esac
+    else
+        BANNER="$current"
+    fi
+fi
 
 # ---------------------------------------------------------------- packages
 install_pkgs() {
@@ -72,6 +121,10 @@ elif [[ -d "$REPO_DIR/.git" ]]; then
     say "Updating $REPO_DIR..."
     git -C "$REPO_DIR" pull --ff-only -q || warn "Could not update repo, using existing copy"
 else
+    if [[ -e "$REPO_DIR" ]]; then
+        mv "$REPO_DIR" "$REPO_DIR.bak-$STAMP"
+        warn "$REPO_DIR was not a git clone, moved to $REPO_DIR.bak-$STAMP"
+    fi
     say "Cloning into $REPO_DIR..."
     git clone -q "$REPO_URL" "$REPO_DIR"
 fi
@@ -90,6 +143,10 @@ say "Linking configs..."
 mkdir -p "$HOME/.config"
 link "$REPO_DIR/.config/starship.toml" "$HOME/.config/starship.toml"
 link "$REPO_DIR/.config/neofetch"      "$HOME/.config/neofetch"
+
+mkdir -p "$(dirname "$BANNER_FILE")"
+printf '%s\n' "$BANNER" > "$BANNER_FILE"
+if [[ -n "$BANNER" ]]; then say "Banner: $BANNER"; else say "Banner: off"; fi
 
 # ---------------------------------------------------------------- .bashrc
 BASHRC="$HOME/.bashrc"

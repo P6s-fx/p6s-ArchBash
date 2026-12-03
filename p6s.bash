@@ -16,14 +16,18 @@ alias grep='grep --color=auto'
 # System info + custom ASCII art
 command -v neofetch >/dev/null && neofetch
 
-# Rainbow banner
-if command -v toilet >/dev/null; then
+# Rainbow banner: text lives in ~/.config/p6s/banner (empty file = no banner).
+# Change it by re-running install.sh or: echo "NEW TEXT" > ~/.config/p6s/banner
+p6s_banner="ZERO TO ONE"
+[[ -f "$HOME/.config/p6s/banner" ]] && p6s_banner="$(<"$HOME/.config/p6s/banner")"
+if [[ -n "$p6s_banner" ]] && command -v toilet >/dev/null; then
     if command -v lolcat >/dev/null; then
-        toilet "ZERO TO ONE" | lolcat
+        toilet -- "$p6s_banner" | lolcat
     else
-        toilet "ZERO TO ONE"
+        toilet -- "$p6s_banner"
     fi
 fi
+unset p6s_banner
 
 # Prompt
 command -v starship >/dev/null && eval "$(starship init bash)"

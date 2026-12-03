@@ -26,8 +26,15 @@ Works on **Arch**, **Ubuntu/Debian (including WSL)** and **Fedora**.
 
 ### One-line install (fresh machine)
 ```bash
-curl -fsSL https://raw.githubusercontent.com/P6s-fx/p6s-ArchBash/main/install.sh | bash
+curl -fsSL https://p6s.in/linux/archbash/install.sh | bash
 ```
+
+It asks for the text of the rainbow banner (default `ZERO TO ONE`). To skip the question:
+```bash
+curl -fsSL https://p6s.in/linux/archbash/install.sh | bash -s -- --banner "YOUR TEXT"
+curl -fsSL https://p6s.in/linux/archbash/install.sh | bash -s -- --no-banner
+```
+Change it later by re-running the installer, or `echo "NEW TEXT" > ~/.config/p6s/banner`.
 
 ### Or from a clone
 ```bash
@@ -67,7 +74,7 @@ p6s-ArchBash/
 - Colorized `ls` and `grep` commands
 - Flutter SDK path (only if `/opt/flutter/bin` exists)
 - Neofetch on shell startup
-- `ZERO TO ONE` rainbow banner (`toilet` + `lolcat`)
+- Rainbow banner with your own text (`toilet` + `lolcat`, text in `~/.config/p6s/banner`)
 - Starship prompt initialization
 
 ### Starship Prompt (`starship.toml`)
