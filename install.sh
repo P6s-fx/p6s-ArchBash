@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# p6s terminal preset installer
+# p6s terminal preset installer for Linux (Arch, Ubuntu/Debian, WSL, Fedora) and macOS
 #
 # Fresh machine (one line):
 #   curl -fsSL https://p6s.in/linux/archbash/install.sh | bash
+#   curl -fsSL https://p6s.in/macos/archbash/install.sh | bash
 #
 # Options (pass after `bash -s --` when piping, e.g. `| bash -s -- --banner "HELLO"`):
 #   --banner "TEXT"   text for the rainbow banner (skips the question)
@@ -27,7 +28,8 @@ set -euo pipefail
 REPO_URL="https://github.com/P6s-fx/p6s-ArchBash.git"
 REPO_DIR="${P6S_DIR:-$HOME/p6s-ArchBash}"
 BANNER_FILE="$HOME/.config/p6s/banner"
-DEFAULT_BANNER="ZERO TO ONE"
+OS="$(uname -s)"
+if [[ "$OS" == Darwin ]]; then DEFAULT_BANNER="P6S"; else DEFAULT_BANNER="ZERO TO ONE"; fi
 STAMP="$(date +%Y%m%d-%H%M%S)"
 
 say()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
@@ -69,10 +71,29 @@ if [[ -z "$BANNER_SET" ]]; then
 fi
 
 # ---------------------------------------------------------------- packages
+load_brew() {
+    local b
+    for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do
+        [[ -x "$b" ]] && eval "$("$b" shellenv)" && return 0
+    done
+    return 1
+}
+
 install_pkgs() {
     # Install each package on its own so one missing package doesn't stop the rest
     local pkg
-    if command -v pacman >/dev/null; then
+    if [[ "$OS" == Darwin ]]; then
+        if ! command -v brew >/dev/null && ! load_brew; then
+            say "Installing Homebrew (it will ask for your Mac password)..."
+            /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" </dev/tty
+            load_brew || { warn "Homebrew install failed"; return; }
+        fi
+        for pkg in git fastfetch starship toilet lolcat; do
+            brew list --formula "$pkg" >/dev/null 2>&1 || brew install -q "$pkg" || warn "brew: could not install $pkg"
+        done
+        brew list --cask font-jetbrains-mono-nerd-font >/dev/null 2>&1 ||
+            brew install -q --cask font-jetbrains-mono-nerd-font || warn "brew: could not install the Nerd Font"
+    elif command -v pacman >/dev/null; then
         $SUDO pacman -Sy --noconfirm --needed git curl >/dev/null
         for pkg in neofetch starship toilet lolcat; do
             $SUDO pacman -S --noconfirm --needed "$pkg" >/dev/null 2>&1 || warn "pacman: $pkg not available"
@@ -96,15 +117,15 @@ install_pkgs() {
 say "Installing packages..."
 install_pkgs
 
-# neofetch is dropped from some distros: fall back to the upstream script
-if ! command -v neofetch >/dev/null; then
+# neofetch is dropped from some distros: fall back to the upstream script (macOS uses fastfetch)
+if [[ "$OS" != Darwin ]] && ! command -v neofetch >/dev/null; then
     say "Installing neofetch from upstream..."
     $SUDO curl -fsSL -o /usr/local/bin/neofetch \
         https://raw.githubusercontent.com/dylanaraps/neofetch/master/neofetch
     $SUDO chmod +x /usr/local/bin/neofetch
 fi
 
-if ! command -v starship >/dev/null; then
+if [[ "$OS" != Darwin ]] && ! command -v starship >/dev/null; then
     say "Installing starship..."
     curl -fsSL https://starship.rs/install.sh | $SUDO sh -s -- -y >/dev/null
 fi
@@ -142,36 +163,54 @@ link() {  # link <source> <target>, backing up a real file/dir that's in the way
 say "Linking configs..."
 mkdir -p "$HOME/.config"
 link "$REPO_DIR/.config/starship.toml" "$HOME/.config/starship.toml"
-link "$REPO_DIR/.config/neofetch"      "$HOME/.config/neofetch"
+[[ "$OS" != Darwin ]] && link "$REPO_DIR/.config/neofetch" "$HOME/.config/neofetch"
 
 mkdir -p "$(dirname "$BANNER_FILE")"
 printf '%s\n' "$BANNER" > "$BANNER_FILE"
 if [[ -n "$BANNER" ]]; then say "Banner: $BANNER"; else say "Banner: off"; fi
 
-# ---------------------------------------------------------------- .bashrc
-BASHRC="$HOME/.bashrc"
+# ---------------------------------------------------------------- shell startup file
+# zsh (macOS default) -> ~/.zshrc + p6s.zsh
+# bash on macOS       -> ~/.bash_profile + p6s.bash (Terminal.app opens login shells)
+# bash on Linux       -> ~/.bashrc + p6s.bash
+case "${SHELL:-}" in
+    */zsh) RC="$HOME/.zshrc"; SNIPPET="p6s.zsh" ;;
+    *)     if [[ "$OS" == Darwin ]]; then RC="$HOME/.bash_profile"; else RC="$HOME/.bashrc"; fi
+           SNIPPET="p6s.bash" ;;
+esac
 MARK_START="# >>> p6s preset >>>"
-touch "$BASHRC"
+touch "$RC"
 
-if ! grep -qF "$MARK_START" "$BASHRC"; then
-    cp "$BASHRC" "$BASHRC.bak-$STAMP"
-    # Remove the lines from the old manual setup so nothing runs twice
-    sed -i \
-        -e '/^# p6s preset$/d' \
+if ! grep -qF "$MARK_START" "$RC"; then
+    cp "$RC" "$RC.bak-$STAMP"
+    # Remove the lines from the old manual setup so nothing runs twice.
+    # (No `sed -i`: it differs between GNU and macOS.)
+    sed -e '/^# p6s preset$/d' \
         -e '/^neofetch$/d' \
         -e '/^eval "\$(starship init bash)"$/d' \
         -e '/^toilet "ZERO TO ONE" | lolcat$/d' \
-        "$BASHRC"
-    cat >> "$BASHRC" <<EOF
+        "$RC.bak-$STAMP" > "$RC"
+    cat >> "$RC" <<EOF
 
 $MARK_START
-[ -f "$REPO_DIR/p6s.bash" ] && . "$REPO_DIR/p6s.bash"
+[ -f "$REPO_DIR/$SNIPPET" ] && . "$REPO_DIR/$SNIPPET"
 # <<< p6s preset <<<
 EOF
-    say "Added p6s preset to $BASHRC (backup: $BASHRC.bak-$STAMP)"
+    say "Added p6s preset to $RC (backup: $RC.bak-$STAMP)"
 else
-    say "$BASHRC already loads the preset"
+    say "$RC already loads the preset"
 fi
 
-say "Done! Open a new terminal or run: source ~/.bashrc"
-say "Prompt icons need a Nerd Font in your terminal app (e.g. JetBrainsMono Nerd Font)."
+# ---------------------------------------------------------------- macOS Terminal font
+if [[ "$OS" == Darwin ]]; then
+    if osascript -e 'tell application "Terminal" to set font name of default settings to "JetBrainsMonoNF-Regular"' >/dev/null 2>&1; then
+        say "Terminal.app font set to JetBrainsMono Nerd Font"
+    else
+        warn "Set the font by hand: Terminal > Settings > Profiles > Text > Font > JetBrainsMono Nerd Font"
+    fi
+fi
+
+say "Done! Open a new terminal window or run: source $RC"
+if [[ "$OS" != Darwin ]]; then
+    say "Prompt icons need a Nerd Font in your terminal app (e.g. JetBrainsMono Nerd Font)."
+fi

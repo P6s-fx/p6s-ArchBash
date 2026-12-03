@@ -22,49 +22,76 @@ A personalized Linux bash configuration setup featuring a beautiful Starship pro
 
 ## 🚀 Quick Start
 
-Works on **Arch**, **Ubuntu/Debian (including WSL)** and **Fedora**.
+One command per platform. Each asks for the banner text first, then installs everything.
 
-### One-line install (fresh machine)
+| Platform | Command | Default banner |
+|---|---|---|
+| **Linux** (Arch, Ubuntu/Debian, WSL, Fedora) | `curl -fsSL https://p6s.in/linux/archbash/install.sh \| bash` | `ZERO TO ONE` |
+| **macOS** (Terminal.app, zsh or bash) | `curl -fsSL https://p6s.in/macos/archbash/install.sh \| bash` | `P6S` |
+| **Windows** (PowerShell + CMD, in PowerShell) | `irm https://p6s.in/windows/archbash/install.ps1 \| iex` | `P6S` |
+
+Skip the banner question:
 ```bash
-curl -fsSL https://p6s.in/linux/archbash/install.sh | bash
+# Linux / macOS
+curl -fsSL https://p6s.in/linux/archbash/install.sh | bash -s -- --banner "YOUR TEXT"   # or --no-banner
+```
+```powershell
+# Windows
+$env:P6S_BANNER = "YOUR TEXT"; irm https://p6s.in/windows/archbash/install.ps1 | iex   # "none" = no banner
 ```
 
-It asks for the text of the rainbow banner (default `ZERO TO ONE`). To skip the question:
-```bash
-curl -fsSL https://p6s.in/linux/archbash/install.sh | bash -s -- --banner "YOUR TEXT"
-curl -fsSL https://p6s.in/linux/archbash/install.sh | bash -s -- --no-banner
-```
-Change it later by re-running the installer, or `echo "NEW TEXT" > ~/.config/p6s/banner`.
+Change the banner later:
+- Linux / macOS: re-run the installer, or `echo "NEW TEXT" > ~/.config/p6s/banner`
+- Windows (PowerShell): `p6s-banner "NEW TEXT"`
+
+All installers are safe to run again. Re-run to pull the latest config.
+
+### What each installer does
+
+**Linux / macOS (`install.sh`)**
+- Linux: installs `neofetch`, `starship`, `toilet`, `lolcat` with pacman / apt / dnf (falls back to upstream for neofetch and starship)
+- macOS: installs Homebrew if missing, then `fastfetch`, `starship`, `toilet`, `lolcat` and the JetBrainsMono Nerd Font, and sets Terminal.app's font
+- clones/updates the repo in `~/p6s-ArchBash` and symlinks `~/.config/starship.toml` (+ `~/.config/neofetch` on Linux); anything in the way is backed up as `*.bak-<timestamp>`
+- adds one line to your shell startup file: `~/.bashrc` (Linux bash), `~/.zshrc` (zsh) or `~/.bash_profile` (macOS bash)
+
+**Windows (`windows/install.ps1`)**
+- installs `fastfetch`, `starship` and [Clink](https://chrisant996.github.io/clink/) (makes CMD scriptable) with winget
+- downloads the repo to `~\p6s-ArchBash`
+- installs JetBrainsMono Nerd Font for your user and sets it as Windows Terminal's default font (settings are backed up first)
+- adds one line to your PowerShell profiles (Windows PowerShell 5.1 and PowerShell 7) and sets the execution policy for your user to `RemoteSigned` so the profile can load
+- registers the CMD script with Clink
+
+> **Prompt icons:** the terminal app you look at needs a [Nerd Font](https://www.nerdfonts.com/font-downloads). The Windows and macOS installers set this up. For a Linux server you SSH into, set the font on your own computer's terminal.
 
 ### Or from a clone
 ```bash
 git clone https://github.com/P6s-fx/p6s-ArchBash.git ~/p6s-ArchBash
 ~/p6s-ArchBash/install.sh
 ```
-
-Then open a new terminal (or `source ~/.bashrc`).
-
-The installer:
-- installs `git`, `curl`, `neofetch`, `starship`, `toilet`, `lolcat` with your distro's package manager (falls back to upstream for neofetch/starship)
-- clones/updates the repo in `~/p6s-ArchBash`
-- symlinks `~/.config/starship.toml` and `~/.config/neofetch` (existing ones are backed up as `*.bak-<timestamp>`)
-- adds one line to `~/.bashrc` that loads `p6s.bash` (your distro's own `.bashrc` is kept)
-
-It is safe to run again. Re-run it to pull the latest config.
-
-> **Prompt icons:** install a [Nerd Font](https://www.nerdfonts.com/font-downloads) (e.g. JetBrainsMono Nerd Font) on the machine whose terminal you look at and select it in the terminal settings (Windows Terminal → profile → Appearance → Font face).
+```powershell
+powershell -ExecutionPolicy Bypass -File .\windows\install.ps1 -Banner "P6S"
+```
 
 ## 📁 Repository Structure
 
 ```
 p6s-ArchBash/
-├── install.sh              # Cross-distro installer
-├── p6s.bash                # Preset loaded from ~/.bashrc (neofetch, banner, starship)
+├── install.sh              # Linux + macOS installer
+├── p6s.bash                # bash preset (neofetch/fastfetch, banner, starship)
+├── p6s.zsh                 # zsh preset (macOS default shell)
+├── windows/
+│   ├── install.ps1         # Windows installer
+│   ├── p6s.ps1             # PowerShell preset (loaded from $PROFILE)
+│   ├── banner.ps1          # draws the banner like toilet | lolcat
+│   └── clink/p6s.lua       # CMD preset (loaded by Clink)
+├── fonts/ascii9.tlf        # toilet's default font, used by the Windows banner (WTFPL)
 ├── .config/
-│   ├── starship.toml       # Starship prompt configuration
+│   ├── starship.toml       # Starship prompt (all platforms)
+│   ├── fastfetch/
+│   │   └── config.jsonc    # fastfetch layout (Windows, macOS)
 │   └── neofetch/
-│       ├── config.conf     # Neofetch configuration
-│       └── P6sAscii.txt    # Custom ASCII art
+│       ├── config.conf     # neofetch configuration (Linux)
+│       └── P6sAscii.txt    # Custom ASCII art (all platforms)
 └── README.md               # This file
 ```
 
@@ -146,4 +173,4 @@ This project is open source and available under the [MIT License](LICENSE).
 
 ---
 
-**Note**: Made on Arch Linux, also set up on Ubuntu 24.04 (WSL). Some neofetch fields (battery, GPU driver, resolution) are empty under WSL.
+**Note**: Made on Arch Linux; also set up on Ubuntu 24.04 (WSL), with installers for Windows and macOS. Some info fields (battery, GPU driver, resolution) are empty under WSL.
